@@ -1,0 +1,8 @@
+{
+  "name": "Remix: Remix: FoodMitra",
+  "description": "AI-powered food delivery app featuring an AI Mood Culinary Agent that recommends personalized dishes based on your emotional state, with real-time order tracking and sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

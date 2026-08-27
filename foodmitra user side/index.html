@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FoodMitra - AI Food Delivery App</title>
+    <script>
+      (function() {
+        ['fetch', 'Headers', 'Request', 'Response'].forEach(function(prop) {
+          try {
+            var orig = window[prop];
+            var current = orig;
+            Object.defineProperty(window, prop, {
+              get: function() {
+                return current || orig;
+              },
+              set: function(v) {
+                current = v || orig;
+              },
+              configurable: true,
+              enumerable: true
+            });
+          } catch (e) {
+            // Ignore if re-definition is not allowed
+          }
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

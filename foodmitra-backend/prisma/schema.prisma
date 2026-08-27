@@ -1,0 +1,711 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  vendorId    String?
+  action      String
+  description String
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  User        User?    @relation(fields: [userId], references: [id])
+  Vendor      Vendor?  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+model Category {
+  id               String          @id @default(cuid())
+  restaurantId     String
+  name             String
+  description      String?
+  slug             String
+  // Phase 8 — optional link to the admin-governed taxonomy below, so a
+  // vendor's own category can (but doesn't have to) align to a
+  // standardized platform-wide one instead of every restaurant inventing
+  // its own free-text categories with no oversight.
+  globalCategoryId String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  Restaurant       Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  GlobalCategory   GlobalCategory? @relation(fields: [globalCategoryId], references: [id])
+  Product          Product[]
+
+  @@index([restaurantId])
+  @@index([globalCategoryId])
+}
+
+// Phase 8 — Category Governance. Centralized platform-wide taxonomy an
+// admin manages directly, separate from each restaurant's own free-text
+// `Category` rows (which can optionally map to one of these).
+model GlobalCategory {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  slug        String     @unique
+  description String?
+  cuisineType String?
+  isActive    Boolean    @default(true)
+  sortOrder   Int        @default(0)
+  createdBy   String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  Category    Category[]
+}
+
+model Coupon {
+  id               String        @id @default(cuid())
+  restaurantId     String
+  code             String        @unique
+  discountType     String
+  discountValue    Float
+  minOrderValue    Float         @default(0.0)
+  maxDiscountValue Float?
+  startDate        DateTime
+  endDate          DateTime
+  usageLimit       Int           @default(100)
+  usageCount       Int           @default(0)
+  status           String        @default("ACTIVE")
+  createdAt        DateTime      @default(now())
+  Restaurant       Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  CouponUsage      CouponUsage[]
+}
+
+model CouponUsage {
+  id             String   @id @default(cuid())
+  couponId       String
+  orderId        String
+  customerId     String
+  discountAmount Float
+  createdAt      DateTime @default(now())
+  Coupon         Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  Order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model Customer {
+  id              String            @id @default(cuid())
+  name            String
+  email           String            @unique
+  password        String
+  phone           String?
+  blocked         Boolean           @default(false)
+  blockedReason   String?
+  rewardPoints    Int               @default(0)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  CustomerAddress CustomerAddress[]
+  Order           Order[]
+  Review          Review[]
+  RefreshToken    RefreshToken[]
+  MoodQuery       MoodQuery[]
+  // Group ordering — a customer can host group-order rooms and/or be a
+  // member of one (with their own Payment row for their split share).
+  GroupOrderHosted GroupOrder[]       @relation("GroupOrderHost")
+  GroupOrderMember GroupOrderMember[]
+  Payment          Payment[]
+}
+
+// Mood AI — a customer's free-text "feeling" query and the AI-ranked (or
+// heuristic-fallback) dish recommendations it produced. See
+// src/services/moodAi.service.js for the recommendation engine itself.
+model MoodQuery {
+  id              String    @id @default(cuid())
+  customerId      String?
+  feelingText     String
+  detectedMood    String?
+  moodTags        String[]  @default([])
+  dietPreference  String?
+  maxCalories     Int?
+  source          String    @default("HEURISTIC") // GEMINI | HEURISTIC
+  textDescription String?
+  recommendations Json
+  helpful         Boolean?
+  feedbackAt      DateTime?
+  createdAt       DateTime  @default(now())
+  Customer        Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([detectedMood])
+  @@index([createdAt])
+}
+
+model CustomerAddress {
+  id           String   @id @default(cuid())
+  customerId   String
+  label        String?
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String?
+  postalCode   String?
+  addressType  String   @default("HOME")
+  isDefault    Boolean  @default(false)
+  Customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  Order        Order[]
+}
+
+model DashboardCache {
+  id           String     @id @default(cuid())
+  restaurantId String
+  key          String     @unique
+  value        String
+  expiresAt    DateTime
+  updatedAt    DateTime   @updatedAt
+  Restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model Delivery {
+  id                    String    @id @default(cuid())
+  orderId               String    @unique
+  driverName            String?
+  driverPhone           String?
+  status                String    @default("ASSIGNED")
+  estimatedDeliveryTime DateTime?
+  deliveredAt           DateTime?
+  createdAt             DateTime  @default(now())
+  Order                 Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model EmailVerification {
+  id        String   @id @default(cuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model InventoryLog {
+  id            String   @id @default(cuid())
+  productId     String
+  changeType    String
+  quantity      Int
+  previousStock Int
+  currentStock  Int
+  reason        String?
+  createdAt     DateTime @default(now())
+  Product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  vendorId  String
+  title     String
+  message   String
+  type      String   @default("INFO")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  Vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+model AdminNotification {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  type      String   @default("INFO")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Order {
+  id                 String            @id @default(cuid())
+  restaurantId       String
+  customerId         String
+  orderNumber        String            @unique
+  status             String            @default("pending")
+  paymentMethod      String            @default("CASH")
+  paymentStatus      String            @default("PENDING")
+  subtotal           Float
+  discount           Float             @default(0.0)
+  tax                Float             @default(0.0)
+  // Phase 8 — previously hardcoded/absent; now computed per order from
+  // admin-configurable PlatformSettings (see order.controller.js).
+  deliveryFee        Float             @default(0.0)
+  serviceCharge      Float             @default(0.0)
+  total              Float
+  deliveryAddressId  String?
+  notes              String?
+  promoCode          String?
+  driverName         String?
+  driverPhone        String?
+  deliveryCoordX     Float             @default(20)
+  deliveryCoordY     Float             @default(20)
+  rating             Int?
+  feedback           String?
+  cancellationReason  String?
+  adminOverrideReason String?
+  adminOverriddenAt   DateTime?
+  adminOverriddenBy   String?
+  spinRewardClaimed   Boolean           @default(false)
+  spinRewardType     String?
+  spinRewardValue    Int?
+  spinRewardCode     String?
+  // Phase 7 — commission snapshotted at delivery time (order.controller.js),
+  // using whatever PlatformSettings.commissionRate was active then, so a
+  // later commission-rate change never retroactively changes a past
+  // order's numbers. Feeds admin.finance.controller.js's payout math.
+  commissionRate     Float?
+  commissionAmount   Float?
+  vendorEarning      Float?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  CouponUsage        CouponUsage[]
+  Delivery           Delivery?
+  Customer           Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  CustomerAddress    CustomerAddress?  @relation(fields: [deliveryAddressId], references: [id])
+  Restaurant         Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  OrderItem          OrderItem[]
+  Payment            Payment[]
+  Review             Review[]
+  Refund             Refund[]
+  // Group ordering — set only if this order was placed from a group-order
+  // room's checkout (see GroupOrder.orderId, unique so it's one-to-one).
+  GroupOrder         GroupOrder?
+
+  @@index([customerId])
+  @@index([restaurantId])
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  productId   String
+  productName String  @default("")
+  quantity    Int
+  price       Float
+  discount    Float   @default(0.0)
+  tax         Float   @default(0.0)
+  subtotal    Float
+  Order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  Product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model PasswordReset {
+  id        String   @id @default(cuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  orderId       String
+  paymentMethod String
+  paymentStatus String
+  transactionId String   @unique
+  amount        Float
+  paidAt        DateTime @default(now())
+  createdAt     DateTime @default(now())
+  // Group ordering — when an order was placed from a group-order room,
+  // each member gets their own Payment row for their split share instead
+  // of one Payment covering the whole order. Null for ordinary
+  // single-customer orders (unchanged behavior).
+  payerCustomerId String?
+  payerName       String?
+  groupOrderId    String?
+  Order         Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  Refund        Refund[]
+  PayerCustomer Customer?   @relation(fields: [payerCustomerId], references: [id])
+  GroupOrder    GroupOrder? @relation(fields: [groupOrderId], references: [id])
+
+  @@index([groupOrderId])
+}
+
+model Permission {
+  id             String           @id @default(cuid())
+  name           String           @unique
+  description    String?
+  RolePermission RolePermission[]
+}
+
+model Product {
+  id               String         @id @default(cuid())
+  categoryId       String
+  restaurantId     String
+  name             String
+  description      String?
+  price            Float
+  discount         Float          @default(0.0)
+  tax              Float          @default(5.0)
+  sku              String         @unique
+  status           String         @default("ACTIVE")
+  stock            Int            @default(0)
+  image            String?
+  calories         Int?           @default(300)
+  isVeg            Boolean        @default(true)
+  rating           Float          @default(4.3)
+  moderationStatus String         @default("APPROVED") // APPROVED | FLAGGED | REJECTED
+  moderationNotes  String?
+  moderatedAt      DateTime?
+  moderatedBy      String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  InventoryLog     InventoryLog[]
+  OrderItem        OrderItem[]
+  Category         Category       @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  Restaurant       Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  ProductImage     ProductImage[]
+  // Group ordering — this product appearing in someone's shared-cart room.
+  GroupOrderItem   GroupOrderItem[]
+
+  @@index([categoryId])
+  @@index([restaurantId])
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String
+  url       String
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  Product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String?
+  vendorId   String?
+  customerId String?
+  adminId    String?
+  token      String    @unique
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+  User       User?     @relation(fields: [userId], references: [id])
+  Vendor     Vendor?   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  Customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  Admin      Admin?    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+}
+
+model Refund {
+  id           String    @id @default(cuid())
+  paymentId    String
+  // Phase 9 — direct link to the order (in addition to going through
+  // Payment), so refunds can be listed/queried per-order without a join.
+  orderId      String
+  refundStatus String    @default("PENDING")
+  refundId     String    @unique
+  amount       Float
+  reason       String?
+  processedBy  String?
+  processedAt  DateTime?
+  adminNotes   String?
+  createdAt    DateTime  @default(now())
+  Payment      Payment   @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  Order        Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([paymentId])
+}
+
+model Restaurant {
+  id                 String              @id @default(cuid())
+  vendorId           String
+  name               String
+  logo               String?
+  image              String?
+  cuisine            String              @default("Multi-Cuisine")
+  address            String
+  phone              String?
+  gstNumber          String?
+  fssaiNumber        String?
+  status             String              @default("CLOSED")
+  workingHours       String              @default("09:00-22:00")
+  deliveryTime       Int                 @default(30)
+  priceForTwo        Int                 @default(300)
+  discountLabel      String?
+  freeDelivery       Boolean             @default(false)
+  rating             Float               @default(4.2)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  Category           Category[]
+  Coupon             Coupon[]
+  DashboardCache     DashboardCache[]
+  Order              Order[]
+  Product            Product[]
+  Vendor             Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  RestaurantSettings RestaurantSettings?
+  // Group ordering — shared-cart rooms opened against this restaurant's menu.
+  GroupOrder         GroupOrder[]
+}
+
+model RestaurantSettings {
+  id                 String     @id @default(cuid())
+  restaurantId       String     @unique
+  emailNotifications Boolean    @default(true)
+  smsNotifications   Boolean    @default(true)
+  autoAcceptOrders   Boolean    @default(false)
+  Restaurant         Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id          String        @id @default(cuid())
+  orderId     String
+  productId   String?
+  customerId  String
+  rating      Int
+  comment     String?
+  // Phase 9 — feeds the admin Customer CRM's review-flag history. Kept
+  // minimal (flag state + who/when/why) — deleting/hiding reviews and
+  // vendor-dispute handling is separately scoped as Phase 10.
+  isFlagged   Boolean       @default(false)
+  flagReason  String?
+  flaggedBy   String?
+  flaggedAt   DateTime?
+  createdAt   DateTime      @default(now())
+  Customer    Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  Order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ReviewReply ReviewReply[]
+
+  @@index([orderId])
+}
+
+model ReviewReply {
+  id        String   @id @default(cuid())
+  reviewId  String
+  vendorId  String
+  reply     String
+  createdAt DateTime @default(now())
+  Review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  Vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+model Role {
+  id             String           @id @default(cuid())
+  name           String           @unique
+  description    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  RolePermission RolePermission[]
+  User           User[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  Permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  Role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String?
+  vendorId  String?
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  User      User?    @relation(fields: [userId], references: [id])
+  Vendor    Vendor?  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  password     String
+  name         String
+  roleId       String
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  ActivityLog  ActivityLog[]
+  RefreshToken RefreshToken[]
+  Session      Session[]
+  Role         Role           @relation(fields: [roleId], references: [id])
+}
+
+model VendorDocument {
+  id           String    @id @default(cuid())
+  vendorId     String
+  type         String
+  fileName     String
+  url          String
+  // Phase 9 — document-by-document verification instead of one blanket
+  // vendor-level approve/reject flip.
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewNotes  String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  uploadedAt   DateTime  @default(now())
+  Vendor       Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+model Transaction {
+  id            String       @id @default(cuid())
+  vendorId      String
+  type          String       @default("PAYOUT")
+  amount        Float
+  status        String       @default("PENDING")
+  notes         String?
+  // Phase 7 — links this payout to the batch it was processed as part of
+  // (see PayoutBatch below), so several vendors can be paid out together
+  // in one atomic action instead of one Transaction at a time.
+  payoutBatchId String?
+  createdAt     DateTime     @default(now())
+  Vendor        Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  PayoutBatch   PayoutBatch? @relation(fields: [payoutBatchId], references: [id])
+
+  @@index([payoutBatchId])
+  @@index([vendorId])
+}
+
+// Phase 7 — Payouts & Financial Reporting. A batch payout run: several
+// vendors' pending earnings paid out together as one action, with each
+// individual payout still recorded as its own Transaction underneath.
+model PayoutBatch {
+  id          String        @id @default(cuid())
+  status      String        @default("COMPLETED") // PENDING | PROCESSING | COMPLETED | FAILED
+  totalAmount Float
+  vendorCount Int
+  createdBy   String
+  createdAt   DateTime      @default(now())
+  completedAt DateTime?
+  Transaction Transaction[]
+}
+
+model SupportTicket {
+  id        String   @id @default(cuid())
+  subject   String
+  raisedBy  String
+  message   String
+  status    String   @default("OPEN")
+  response  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PlatformSettings {
+  id                   String   @id @default(cuid())
+  commissionRate       Float    @default(10)
+  // Phase 8 — previously hardcoded in code (delivery fee absent, GST
+  // always 0); now database-backed so an admin can change them without a
+  // code deploy. See order.controller.js for where these get applied.
+  deliveryFee          Float    @default(30)
+  serviceChargePercent Float    @default(0)
+  gstPercent           Float    @default(5)
+  supportEmail         String?
+  supportPhone         String?
+  maintenanceMode      Boolean  @default(false)
+  updatedAt            DateTime @updatedAt
+}
+
+model Vendor {
+  id                String           @id @default(cuid())
+  email             String           @unique
+  password          String
+  name              String
+  fullName          String?
+  mobileNumber      String?
+  phone             String?
+  businessName      String?
+  businessType      String?
+  gstNumber         String?
+  fssaiNumber       String?
+  address           String?
+  city              String?
+  state             String?
+  pincode           String?
+  accountHolderName String?
+  bankName          String?
+  accountNumber     String?
+  ifscCode          String?
+  upiId             String?
+  status            String           @default("PENDING")
+  rejectionReason   String?
+  emailVerified     Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  ActivityLog       ActivityLog[]
+  Notification      Notification[]
+  RefreshToken      RefreshToken[]
+  Restaurant        Restaurant[]
+  ReviewReply       ReviewReply[]
+  Session           Session[]
+  VendorDocument    VendorDocument[]
+  Transaction       Transaction[]
+}
+
+model Admin {
+  id           String         @id @default(cuid())
+  name         String
+  email        String         @unique
+  password     String
+  role         String         @default("SUPERADMIN")
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now()) @db.Timestamp(6)
+  updatedAt    DateTime       @default(now()) @updatedAt @db.Timestamp(6)
+  RefreshToken RefreshToken[]
+}
+
+// ==========================================
+// Group Ordering — a host opens a shared-cart "room" against one
+// restaurant, shares the room code/link, and members (logged-in
+// customers or guests identified only by a display name) join and add
+// items to their own sub-cart within that room. On checkout the whole
+// room becomes one real Order (price re-validated server-side from live
+// product prices, same pattern as a normal order), and each member with
+// items gets their own Payment row for their share.
+// ==========================================
+model GroupOrder {
+  id                String             @id @default(cuid())
+  restaurantId      String
+  hostCustomerId    String
+  roomCode          String             @unique
+  status            String             @default("OPEN") // OPEN | LOCKED | CHECKED_OUT | CANCELLED
+  orderId           String?            @unique
+  deliveryAddressId String?
+  notes             String?
+  promoCode         String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  lockedAt          DateTime?
+  checkedOutAt      DateTime?
+  Restaurant        Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  HostCustomer      Customer           @relation("GroupOrderHost", fields: [hostCustomerId], references: [id], onDelete: Cascade)
+  Order             Order?             @relation(fields: [orderId], references: [id])
+  Member            GroupOrderMember[]
+  Item              GroupOrderItem[]
+  Payment           Payment[]
+
+  @@index([restaurantId])
+  @@index([hostCustomerId])
+}
+
+model GroupOrderMember {
+  id           String           @id @default(cuid())
+  groupOrderId String
+  customerId   String?
+  guestName    String?
+  displayName  String
+  role         String           @default("MEMBER") // HOST | MEMBER
+  memberToken  String           @unique
+  joinedAt     DateTime         @default(now())
+  leftAt       DateTime?
+  GroupOrder   GroupOrder       @relation(fields: [groupOrderId], references: [id], onDelete: Cascade)
+  Customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  Item         GroupOrderItem[]
+
+  @@unique([groupOrderId, customerId])
+  @@index([groupOrderId])
+}
+
+model GroupOrderItem {
+  id           String           @id @default(cuid())
+  groupOrderId String
+  memberId     String
+  productId    String
+  quantity     Int              @default(1)
+  priceAtAdd   Float
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  GroupOrder   GroupOrder       @relation(fields: [groupOrderId], references: [id], onDelete: Cascade)
+  Member       GroupOrderMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  Product      Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([groupOrderId])
+  @@index([memberId])
+}

@@ -1,0 +1,17 @@
+node_modules
+npm-debug.log
+.env
+.env.*
+!.env.example
+uploads/*
+!uploads/.gitkeep
+logs
+dist
+coverage
+tests
+.git
+.vscode
+.windsurf
+.claude
+.agents
+*.md

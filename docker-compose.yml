@@ -1,0 +1,103 @@
+# FoodMitra — full-stack local/dev orchestration (Phase 4).
+#
+# Quick start:
+#   1. cp .env.example .env   (fill in real values — see comments below)
+#   2. docker compose up -d --build
+#   3. Run migrations once (not on every boot, see backend Dockerfile note):
+#        docker compose exec backend npx prisma migrate deploy
+#   4. (optional) seed a super-admin / demo data:
+#        docker compose exec backend npm run seed:admin
+#        docker compose exec backend npm run seed:demo
+#
+# This is a reasonable starting point for local dev and small deployments.
+# For real production you'd typically still want: a managed Postgres
+# instead of the bundled one, a reverse proxy / TLS termination in front of
+# everything (this file exposes plain HTTP ports directly), and the
+# frontends' VITE_API_URL build args pointed at your real public API URL
+# instead of the in-network service name.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-foodmitra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodmitra}
+      POSTGRES_DB: ${POSTGRES_DB:-foodmitra}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-foodmitra}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./foodmitra-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-foodmitra}:${POSTGRES_PASSWORD:-foodmitra}@postgres:5432/${POSTGRES_DB:-foodmitra}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8081,http://localhost:8082,http://localhost:8080}
+      AUTH_RATE_LIMIT_WINDOW_MIN: ${AUTH_RATE_LIMIT_WINDOW_MIN:-15}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
+      API_RATE_LIMIT_WINDOW_MIN: ${API_RATE_LIMIT_WINDOW_MIN:-15}
+      API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-300}
+    volumes:
+      # Persist uploaded KYC documents / images across container restarts
+      # and redeploys — without this a `docker compose up --build` wipes
+      # every vendor's uploaded documents.
+      - backend_uploads:/app/uploads
+      - backend_logs:/app/logs
+    ports:
+      - "3000:3000"
+
+  user-side:
+    build:
+      context: ./foodmitra user side
+      args:
+        VITE_API_URL: ${USER_SIDE_API_URL:-http://localhost:3000/api}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NODE_ENV: production
+    ports:
+      - "8080:5172"
+
+  vendor-side:
+    build:
+      context: ./foodmitra vendor side
+      args:
+        VITE_API_URL: ${VENDOR_SIDE_API_URL:-http://localhost:3000/api}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8081:80"
+
+  admin-side:
+    build:
+      context: ./foodmitra-admin-side
+      args:
+        VITE_API_URL: ${ADMIN_SIDE_API_URL:-http://localhost:3000/api}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8082:80"
+
+volumes:
+  postgres_data:
+  backend_uploads:
+  backend_logs:

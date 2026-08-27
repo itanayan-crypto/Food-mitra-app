@@ -1,0 +1,115 @@
+name: CI
+
+# Phase 4 / infra table — "No Dockerfile, no docker-compose, no CI/CD
+# workflow found. Deployment process is currently undefined." This gives
+# every push/PR an automated build+test check per app instead of relying
+# on manual verification before merging. It intentionally does NOT deploy
+# anything — add a separate `deploy.yml` (or extend this one with a
+# deploy job gated on `github.ref == 'refs/heads/main'`) once you've
+# picked a hosting platform (see the backend README's SSE note on why
+# that needs to be a persistent-server host, not serverless).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend — install, generate client, test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: foodmitra-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: foodmitra-backend/package-lock.json
+      - run: npm ci
+      - name: Prisma generate
+        # Only generates the client from schema.prisma — does not need a
+        # live database, so this step works with no DATABASE_URL secret.
+        run: npx prisma generate
+      - name: Run tests
+        run: npm test
+
+  user-side:
+    name: User-side — typecheck + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: "foodmitra user side"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "foodmitra user side/package-lock.json"
+      - run: npm ci
+      - name: Typecheck
+        run: npm run lint
+      - name: Build
+        env:
+          VITE_API_URL: http://localhost:3000/api
+          GEMINI_API_KEY: dummy-ci-key
+        run: npm run build
+
+  vendor-side:
+    name: Vendor-side — build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: "foodmitra vendor side"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "foodmitra vendor side/package-lock.json"
+      - run: npm ci
+      - name: Build
+        env:
+          VITE_API_URL: http://localhost:3000/api
+        run: npm run build
+
+  admin-side:
+    name: Admin-side — lint + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: foodmitra-admin-side
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: foodmitra-admin-side/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        env:
+          VITE_API_URL: http://localhost:3000/api
+        run: npm run build
+
+  docker-build:
+    name: Docker images build (no push)
+    runs-on: ubuntu-latest
+    needs: [backend, user-side, vendor-side, admin-side]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -t foodmitra-backend:ci ./foodmitra-backend
+      - name: Build user-side image
+        run: docker build -t foodmitra-user-side:ci "./foodmitra user side"
+      - name: Build vendor-side image
+        run: docker build -t foodmitra-vendor-side:ci "./foodmitra vendor side"
+      - name: Build admin-side image
+        run: docker build -t foodmitra-admin-side:ci ./foodmitra-admin-side
