@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "FoodMitra Partner",
+    "slug": "foodmitra-delivery-partner",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0B0F",
+    "splash": {
+      "backgroundColor": "#0B0B0F"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.foodmitra.partner"
+    },
+    "android": {
+      "package": "com.foodmitra.partner",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0B0F"
+      }
+    },
+    "extra": {
+      "apiBaseUrl": "https://your-foodmitra-backend.example.com/api"
+    }
+  }
+}

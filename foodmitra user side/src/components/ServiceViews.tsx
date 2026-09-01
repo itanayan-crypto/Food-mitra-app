@@ -227,10 +227,12 @@ function GroupOrderingView({
     const savedRoomCode = sessionStorage.getItem('fm_group_room_code');
     const savedMemberToken = sessionStorage.getItem('fm_group_member_token');
     const savedMemberId = sessionStorage.getItem('fm_group_member_id');
-    if (savedRoomCode) {
+    if (savedRoomCode && savedRoomCode !== 'undefined' && savedRoomCode !== 'null') {
       setMemberToken(savedMemberToken || null);
       setMyMemberId(savedMemberId || null);
       fetchRoom(savedRoomCode);
+    } else if (savedRoomCode) {
+      sessionStorage.removeItem('fm_group_room_code');
     }
   }, []);
 
@@ -322,6 +324,10 @@ function GroupOrderingView({
   }, [room?.roomCode, room?.status]);
 
   async function fetchRoom(roomCode: string, silent = false) {
+    if (!roomCode || roomCode === 'undefined' || roomCode === 'null') {
+      sessionStorage.removeItem('fm_group_room_code');
+      return;
+    }
     if (!silent) setLoading(true);
     try {
       const api = (await import('../api/axios')).default;
@@ -339,19 +345,24 @@ function GroupOrderingView({
   }
 
   async function handleCreateRoom(restaurantId: string) {
+    if (loading) return;
     setLoading(true);
     setError('');
     try {
       const api = (await import('../api/axios')).default;
       const res = await api.post('/group-orders', { restaurantId });
       const data = res.data?.data || res.data;
-      sessionStorage.setItem('fm_group_room_code', data.roomCode);
-      if (data.memberToken) sessionStorage.setItem('fm_group_member_token', data.memberToken);
-      if (data.hostMemberId) sessionStorage.setItem('fm_group_member_id', data.hostMemberId);
-      setMemberToken(data.memberToken || null);
-      setMyMemberId(data.hostMemberId || null);
+      const groupOrder = data.groupOrder || data;
+      const member = data.member || {};
+      const roomCode = groupOrder.roomCode;
+      if (!roomCode) throw new Error('The server did not return a group order room code.');
+      sessionStorage.setItem('fm_group_room_code', roomCode);
+      if (member.memberToken) sessionStorage.setItem('fm_group_member_token', member.memberToken);
+      if (member.id) sessionStorage.setItem('fm_group_member_id', member.id);
+      setMemberToken(member.memberToken || null);
+      setMyMemberId(member.id || null);
       setRestaurantPickerOpen(false);
-      await fetchRoom(data.roomCode);
+      await fetchRoom(roomCode);
       onShowToast('Group order room created — share the link to invite friends!');
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Could not start a group order right now.');
